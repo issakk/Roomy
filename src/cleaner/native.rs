@@ -33,7 +33,7 @@ use windows::{
     core::PCWSTR,
 };
 
-use super::paths::normalize;
+use super::paths::{key, normalize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Identity {
@@ -153,6 +153,12 @@ pub(crate) fn delete(
     // The deletion goes through this handle, never the path, and the open denies
     // write/delete sharing: nothing can swap or change the object after the check.
     let opened = open(path, true, true)?;
+    // Scan candidates already use the final, long path. A redirection added
+    // after preview must not be accepted, even when it reaches the same file.
+    let requested = normalize(path.to_str().ok_or("候选路径字符无效")?, false)?;
+    if key(&opened.info.path.to_string_lossy()) != key(&requested) {
+        return Err("路径在扫描后被重定向，已跳过；请重新扫描".into());
+    }
     let actual = opened.info.identity;
     if !actual.same_file(expected)
         || actual.directory() != directory
