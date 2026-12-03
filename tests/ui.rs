@@ -4,7 +4,7 @@ use nsh_testing::Headless;
 fn desktop() -> Result<Headless, String> {
     let mut app = Headless::start(EngineConfig::new(Root::of::<roomy::App>()))
         .map_err(|error| error.to_string())?;
-    app.set_viewport(Size::new(Points(1200.0), Points(800.0)));
+    app.set_viewport(Size::new(Points(1200.0), Points(800.0)))?;
     Ok(app)
 }
 
