@@ -1,0 +1,23 @@
+[package]
+name = "roomy"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+description = "A transparent Windows-native cleaner built with Native Shell"
+license = "MIT"
+publish = false
+
+[dependencies]
+nsh-core = { git = "https://github.com/longbridge/nsh", rev = "f9a92de9e5467e99d3b7655c15e8966232b709c7", default-features = false }
+nsh-base = { git = "https://github.com/longbridge/nsh", rev = "f9a92de9e5467e99d3b7655c15e8966232b709c7", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+nsh-platform-windows = { git = "https://github.com/longbridge/nsh", rev = "f9a92de9e5467e99d3b7655c15e8966232b709c7", default-features = false, features = ["svg"] }
+
+[dev-dependencies]
+nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "f9a92de9e5467e99d3b7655c15e8966232b709c7", default-features = false }
+nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "f9a92de9e5467e99d3b7655c15e8966232b709c7", default-features = false }
+
+[profile.release]
+strip = "symbols"
+opt-level = "s"

@@ -1,0 +1,6 @@
+/target/
+/.nsh/
+/.pi/
+/dist/
+*.log
+*.pdb

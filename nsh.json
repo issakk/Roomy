@@ -1,0 +1,9 @@
+{
+  "name": "Roomy",
+  "id": "io.github.issakk.roomy",
+  "version": "0.1.0",
+  "rust": ".",
+  "root": "App",
+  "theme": "theme.json",
+  "appearance": "system"
+}

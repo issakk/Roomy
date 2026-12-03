@@ -1,0 +1,111 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUST_MIN_STACK: "268435456"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+          components: rustfmt, clippy
+
+      # NSH's Windows bindings can exceed the Windows process argument limit.
+      # Use the same Cargo fork as upstream, without replacing the runner's tools.
+      - name: Install NSH-compatible Cargo
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'cargo.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'roomy-cargo'
+          Invoke-WebRequest 'https://github.com/huacnlee/cargo/releases/download/v0.102.0-9/cargo-0.102.0-9-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          $expected = '79fce48a68e86857b04c45b77157215da006d0333dc16234891aa10e930bd42c'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Cargo archive checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $cargo = Get-ChildItem $dir -Recurse -Filter cargo.exe | Select-Object -First 1
+          if (-not $cargo) { throw 'Cargo executable missing' }
+          $cargo.DirectoryName >> $env:GITHUB_PATH
+          $rustc = rustup which rustc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "RUSTC=$rustc" >> $env:GITHUB_ENV
+
+      - name: Cache Rust dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/
+            ~/.cargo/git/
+            ~/.cargo/targets/shared-deps/
+            target/
+          key: windows-rust-1.97-nsh-f9a92de9-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          restore-keys: windows-rust-1.97-nsh-f9a92de9-
+
+      - name: Resolve lockfile in CI
+        run: cargo generate-lockfile
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Test
+        run: cargo test --locked --all-targets
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build and package portable app
+        shell: pwsh
+        run: |
+          $messages = Join-Path $env:RUNNER_TEMP 'roomy-build.jsonl'
+          cargo build --locked --release --bin roomy --message-format=json-render-diagnostics | Tee-Object -FilePath $messages
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-Content $messages | ForEach-Object {
+            try { $item = $_ | ConvertFrom-Json } catch { return }
+            if ($item.reason -eq 'compiler-artifact' -and $item.target.name -eq 'roomy' -and $item.executable) { $item.executable }
+          } | Select-Object -Last 1
+          if (-not $exe) { throw 'Roomy build artifact missing' }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -LiteralPath $exe -Destination dist/Roomy.exe
+          Copy-Item README.md, LICENSE, THIRD_PARTY_NOTICES.md -Destination dist
+          Copy-Item licenses -Destination dist/licenses -Recurse
+          if (Test-Path examples) { Copy-Item examples -Destination dist/examples -Recurse }
+          "Commit: $env:GITHUB_SHA`nArchitecture: Windows x64`nNSH: f9a92de9e5467e99d3b7655c15e8966232b709c7" | Set-Content dist/BUILD.txt
+          $hash = (Get-FileHash dist/Roomy.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Roomy.exe" | Set-Content dist/SHA256SUMS.txt
+          "### Portable Windows x64`nCommit: $env:GITHUB_SHA`nDownload the **Roomy-windows-x64** artifact below." >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload portable Windows app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Roomy-windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload CI-generated lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-lockfile
+          path: Cargo.lock
+          if-no-files-found: ignore
+          retention-days: 30
