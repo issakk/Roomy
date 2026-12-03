@@ -3,7 +3,8 @@ use nsh_testing::Headless;
 
 #[test]
 fn native_root_explains_that_the_skeleton_never_deletes() -> Result<(), String> {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<roomy::App>()))?;
+    let mut app = Headless::start(EngineConfig::new(Root::of::<roomy::App>()))
+        .map_err(|error| error.to_string())?;
     app.wait_for("Roomy")?;
     app.wait_for("此骨架版本不会扫描或删除任何文件。")?;
     Ok(())
