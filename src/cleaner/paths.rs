@@ -260,8 +260,23 @@ impl Paths {
             let root = key(root);
             path.strip_prefix(&(root + "\\")).is_some_and(|relative| {
                 relative.split('\\').any(|part| {
-                    part.contains("cache")
-                        || ["temp", "tmp", "logs", "log", "crashdumps"].contains(&part)
+                    matches!(
+                        part,
+                        "cache"
+                            | "cache2"
+                            | "caches"
+                            | "cacheddata"
+                            | "cachestorage"
+                            | "gpucache"
+                            | "code cache"
+                            | "shadercache"
+                            | "grshadercache"
+                            | "temp"
+                            | "tmp"
+                            | "logs"
+                            | "log"
+                            | "crashdumps"
+                    )
                 })
             })
         })

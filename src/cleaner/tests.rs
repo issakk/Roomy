@@ -221,10 +221,21 @@ fn personal_and_install_directories_and_broad_noncache_rules_are_blocked() {
         r"C:\Program Files\Example\Cache",
         r"%WinDir%\System32\Cache",
         r"%LocalAppData%\Example",
+        r"%LocalAppData%\Example\CachedSettings",
     ] {
         let rule = fixture.rule(&format!("FileKey1={path}|*"));
         assert!(!rule.selectable(), "{path}");
     }
+    assert!(
+        fixture
+            .rule(r"FileKey1=%LocalAppData%\Example\Cache|*")
+            .selectable()
+    );
+    assert!(
+        fixture
+            .rule(r"FileKey1=%LocalAppData%\Example\Code Cache|*")
+            .selectable()
+    );
     assert!(
         fixture
             .rule(r"FileKey1=%LocalAppData%\Example|*.log;*.tmp|RECURSE")
