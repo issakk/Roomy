@@ -419,8 +419,14 @@ pub(crate) fn scan(
                         Ok(info) => info,
                         Err(error) => { report.skipped += 1; report.notice(format!("{}：{error}", path.display())); continue; }
                     };
+                    let Some(final_text) = info.path.to_str() else {
+                        report.skipped += 1;
+                        continue;
+                    };
                     let old_enough = report.created.duration_since(info.modified).is_ok_and(|age| age >= minimum_age);
-                    if !old_enough || native::eligible_file(&info).is_err() || paths.allow_file(path_text).is_err() {
+                    // Validate the resolved path, not the requested one: a junction
+                    // that redirects outside the cache roots is refused here.
+                    if !old_enough || native::eligible_file(&info).is_err() || paths.allow_file(final_text).is_err() {
                         report.skipped += 1;
                         continue;
                     }

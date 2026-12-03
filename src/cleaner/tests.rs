@@ -23,9 +23,14 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("Roomy-ci-{}-{}", std::process::id(), NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)));
-        let local = root.join("Profile/AppData/Local");
-        let roaming = root.join("Profile/AppData/Roaming");
+        // Canonicalize so 8.3 short names (RUNNER~1) never differ from the
+        // final paths Windows reports for opened objects.
+        let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let temp = temp.to_string_lossy();
+        let temp = temp.strip_prefix(r"\\?\").unwrap_or(&temp);
+        let root = PathBuf::from(temp).join(format!("Roomy-ci-{}-{}", std::process::id(), NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)));
+        let local = root.join("Profile").join("AppData").join("Local");
+        let roaming = root.join("Profile").join("AppData").join("Roaming");
         let windows = root.join("Windows");
         for path in [&local, &roaming, &windows] { fs::create_dir_all(path).unwrap(); }
         let variables = BTreeMap::from([
@@ -39,7 +44,7 @@ impl Fixture {
     }
 
     fn old(&self, relative: &str, body: &[u8]) -> PathBuf {
-        let path = self.local.join(relative);
+        let path = self.local.join(relative.replace('/', "\\"));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut file = File::create(&path).unwrap();
         file.write_all(body).unwrap();
@@ -54,7 +59,14 @@ impl Fixture {
     }
 
     fn cache_rule(&self) -> Rule { self.rule(r"FileKey1=%LocalAppData%\Example\Cache|*|RECURSE") }
-    fn scan(&self, rules: &[Rule]) -> ScanReport { scan(rules, &self.paths, WEEK, &Control::new()).unwrap() }
+    fn scan(&self, rules: &[Rule]) -> ScanReport {
+        let report = scan(rules, &self.paths, WEEK, &Control::new()).unwrap();
+        if report.files.is_empty() && report.directories.is_empty() {
+            eprintln!("empty scan statuses: {:#?}", report.rules);
+            eprintln!("empty scan notices: {:#?}", report.notices);
+        }
+        report
+    }
     fn clean(&self, report: &ScanReport) -> CleanupReport {
         clean(report, &self.paths, &HashSet::new(), &Control::new(), &mut Vec::new()).unwrap()
     }
@@ -295,7 +307,7 @@ fn removeself_only_prunes_empty_previewed_cache_directories() {
     let result = fixture.clean(&report);
     assert_eq!(result.deleted, 1);
     assert_eq!(result.directories, 2);
-    assert!(!fixture.local.join("Example/Cache").exists());
+    assert!(!fixture.local.join("Example").join("Cache").exists());
     assert!(!fixture.paths.allow_directory_removal(fixture.local.to_str().unwrap()));
 }
 
@@ -317,8 +329,8 @@ fn a_junction_inserted_after_scanning_cannot_redirect_cleanup() {
     let fixture = Fixture::new();
     fixture.old("Example/Cache/keep.bin", b"original");
     let report = fixture.scan(&[fixture.cache_rule()]);
-    let cache = fixture.local.join("Example/Cache");
-    let backup = fixture.local.join("Example/OriginalCache");
+    let cache = fixture.local.join("Example").join("Cache");
+    let backup = fixture.local.join("Example").join("OriginalCache");
     fs::rename(&cache, &backup).unwrap();
     let outside = fixture.root.join("Outside");
     fs::create_dir(&outside).unwrap();

@@ -33,7 +33,7 @@ use windows::{
     core::PCWSTR,
 };
 
-use super::paths::{key, normalize};
+use super::paths::normalize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Identity {
@@ -107,10 +107,10 @@ fn open(path: &Path, deleting: bool, exclusive: bool) -> Result<Opened, String> 
         .map_err(|_| "文件路径包含无效字符，已跳过")?;
     let final_path = final_path.strip_prefix(r"\\?\").unwrap_or(&final_path);
     let final_path = normalize(final_path, false)?;
-    let requested = normalize(path.to_str().ok_or("文件路径无法表示为 Unicode")?, false)?;
-    if key(&final_path) != key(&requested) {
-        return Err("实际文件路径与扫描路径不一致，可能存在重定向".into());
-    }
+    // The requested path may use a short (8.3) component or resolve through a
+    // junction. The final path is what the caller validates against the allowed
+    // cache roots, and it becomes the candidate path, so a redirected object is
+    // either inside a cache directory or refused.
     let metadata = file.metadata().map_err(|error| error.to_string())?;
     Ok(Opened {
         file,
