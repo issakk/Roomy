@@ -18,7 +18,8 @@ fn native(registry: &mut Registry) {
 #[component]
 pub fn App() -> impl IntoElement {
     let store = app::Store::new();
-    app_window().id("main")
+    app_window()
+        .id("main")
         .attributes(move || {
             let mut attributes = WindowAttributes::default();
             attributes.min_size = Some(Some(Size::new(Points(1040.0), Points(660.0))));

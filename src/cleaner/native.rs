@@ -9,7 +9,9 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND, HANDLE},
+        Foundation::{
+            CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND, HANDLE,
+        },
         Storage::FileSystem::{
             BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY,
             FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM, FILE_DISPOSITION_INFO,
@@ -24,9 +26,9 @@ use windows::{
                 TH32CS_SNAPPROCESS,
             },
             Registry::{
-                HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_CONFIG, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
-                HKEY_USERS, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, RegCloseKey, RegOpenKeyExW,
-                RegQueryValueExW,
+                HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_CONFIG, HKEY_CURRENT_USER,
+                HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
+                RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
             },
         },
     },
@@ -101,10 +103,13 @@ fn open(path: &Path, deleting: bool, exclusive: bool) -> Result<Opened, String> 
         GetFinalPathNameByHandleW(handle, &mut buffer, GETFINALPATHNAMEBYHANDLE_FLAGS(0))
     } as usize;
     if length == 0 || length >= buffer.len() {
-        return Err(format!("无法验证实际文件路径：{}", std::io::Error::last_os_error()));
+        return Err(format!(
+            "无法验证实际文件路径：{}",
+            std::io::Error::last_os_error()
+        ));
     }
-    let final_path = String::from_utf16(&buffer[..length])
-        .map_err(|_| "文件路径包含无效字符，已跳过")?;
+    let final_path =
+        String::from_utf16(&buffer[..length]).map_err(|_| "文件路径包含无效字符，已跳过")?;
     let final_path = final_path.strip_prefix(r"\\?\").unwrap_or(&final_path);
     let final_path = normalize(final_path, false)?;
     // The requested path may use a short (8.3) component or resolve through a
@@ -170,7 +175,11 @@ pub(crate) fn delete(
         if actual.attributes & FILE_ATTRIBUTE_SYSTEM.0 != 0 {
             return Err("系统目录受保护".into());
         }
-        if std::fs::read_dir(path).map_err(|error| error.to_string())?.next().is_some() {
+        if std::fs::read_dir(path)
+            .map_err(|error| error.to_string())?
+            .next()
+            .is_some()
+        {
             return Err("目录仍有内容，已保留".into());
         }
     } else {
@@ -218,7 +227,11 @@ pub(crate) fn processes() -> Result<HashSet<String>, String> {
     unsafe { Process32FirstW(snapshot.0, &mut entry) }.map_err(|error| error.to_string())?;
     let mut names = HashSet::new();
     loop {
-        let end = entry.szExeFile.iter().position(|value| *value == 0).unwrap_or(entry.szExeFile.len());
+        let end = entry
+            .szExeFile
+            .iter()
+            .position(|value| *value == 0)
+            .unwrap_or(entry.szExeFile.len());
         names.insert(String::from_utf16_lossy(&entry.szExeFile[..end]).to_lowercase());
         if names.len() > 20_000 {
             return Err("进程列表过大，无法安全验证应用状态".into());
@@ -247,7 +260,9 @@ pub(crate) fn registry_detects(raw: &str) -> Result<bool, String> {
     if raw.chars().any(char::is_control) || raw.contains(['*', '?']) {
         return Err("不支持的注册表检测表达式".into());
     }
-    let (path, value) = raw.split_once('|').map_or((raw, None), |(path, value)| (path, Some(value)));
+    let (path, value) = raw
+        .split_once('|')
+        .map_or((raw, None), |(path, value)| (path, Some(value)));
     let (hive, subkey) = path.split_once('\\').ok_or("注册表检测缺少子路径")?;
     let hive = match hive.to_ascii_uppercase().as_str() {
         "HKCU" | "HKEY_CURRENT_USER" => HKEY_CURRENT_USER,
@@ -257,11 +272,23 @@ pub(crate) fn registry_detects(raw: &str) -> Result<bool, String> {
         "HKCC" | "HKEY_CURRENT_CONFIG" => HKEY_CURRENT_CONFIG,
         _ => return Err("不支持的注册表检测根键".into()),
     };
-    let subkey: Vec<u16> = subkey.trim_end_matches('\\').encode_utf16().chain([0]).collect();
+    let subkey: Vec<u16> = subkey
+        .trim_end_matches('\\')
+        .encode_utf16()
+        .chain([0])
+        .collect();
     for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
         let mut opened = HKEY(std::ptr::null_mut());
         // SAFETY: strings are NUL-terminated; access is read-only, never registry deletion.
-        let status = unsafe { RegOpenKeyExW(hive, PCWSTR(subkey.as_ptr()), None, KEY_READ | view, &mut opened) };
+        let status = unsafe {
+            RegOpenKeyExW(
+                hive,
+                PCWSTR(subkey.as_ptr()),
+                None,
+                KEY_READ | view,
+                &mut opened,
+            )
+        };
         if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
             continue;
         }
@@ -274,9 +301,8 @@ pub(crate) fn registry_detects(raw: &str) -> Result<bool, String> {
         };
         let value: Vec<u16> = value.encode_utf16().chain([0]).collect();
         // SAFETY: this only checks value existence; no value data is read or modified.
-        let status = unsafe {
-            RegQueryValueExW(opened.0, PCWSTR(value.as_ptr()), None, None, None, None)
-        };
+        let status =
+            unsafe { RegQueryValueExW(opened.0, PCWSTR(value.as_ptr()), None, None, None, None) };
         if status.0 == 0 {
             return Ok(true);
         }

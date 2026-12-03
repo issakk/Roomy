@@ -19,15 +19,27 @@ impl Paths {
     pub fn system() -> Self {
         let mut variables = BTreeMap::new();
         for name in [
-            "LOCALAPPDATA", "APPDATA", "USERPROFILE", "TEMP", "TMP", "WINDIR", "SYSTEMROOT",
-            "SYSTEMDRIVE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "USERPROFILE",
+            "TEMP",
+            "TMP",
+            "WINDIR",
+            "SYSTEMROOT",
+            "SYSTEMDRIVE",
+            "PROGRAMDATA",
+            "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
         ] {
             if let Ok(value) = std::env::var(name) {
                 variables.insert(name.to_owned(), value);
             }
         }
         if let Some(profile) = variables.get("USERPROFILE") {
-            variables.insert("LOCALLOWAPPDATA".into(), format!("{profile}\\AppData\\LocalLow"));
+            variables.insert(
+                "LOCALLOWAPPDATA".into(),
+                format!("{profile}\\AppData\\LocalLow"),
+            );
         }
         for (alias, name) in [
             ("COMMONAPPDATA", "PROGRAMDATA"),
@@ -160,9 +172,23 @@ impl Paths {
             .or_else(|| name.strip_suffix("-shm"))
             .unwrap_or(&name);
         if [
-            "cookies", "cookies.sqlite", "login data", "web data", "history", "bookmarks",
-            "bookmarks.bak", "preferences", "local state", "logins.json", "key4.db", "key3.db",
-            "cert9.db", "places.sqlite", "formhistory.sqlite", "extensions.json", "settings.json",
+            "cookies",
+            "cookies.sqlite",
+            "login data",
+            "web data",
+            "history",
+            "bookmarks",
+            "bookmarks.bak",
+            "preferences",
+            "local state",
+            "logins.json",
+            "key4.db",
+            "key3.db",
+            "cert9.db",
+            "places.sqlite",
+            "formhistory.sqlite",
+            "extensions.json",
+            "settings.json",
         ]
         .contains(&stem)
             || protected_extension(&name)
@@ -180,23 +206,45 @@ impl Paths {
     pub fn allow_directory_removal(&self, path: &str) -> bool {
         self.allow_location(path).is_ok()
             && self.is_junk_directory(path)
-            && !self.roots.iter().chain(&self.temp_roots).any(|root| key(path) == key(root))
+            && !self
+                .roots
+                .iter()
+                .chain(&self.temp_roots)
+                .any(|root| key(path) == key(root))
     }
 
     fn allow_location(&self, path: &str) -> Result<(), String> {
         let normalized = normalize(path, true)?;
         if !self.roots.iter().any(|root| {
             within(&normalized, root, false)
-                || self.temp_roots.iter().any(|temp| key(temp) == key(root) && key(path) == key(root))
+                || self
+                    .temp_roots
+                    .iter()
+                    .any(|temp| key(temp) == key(root) && key(path) == key(root))
         }) {
-            return Err("只允许用户 AppData 子目录和 Windows Temp；磁盘根目录、安装目录与系统目录受保护".into());
+            return Err(
+                "只允许用户 AppData 子目录和 Windows Temp；磁盘根目录、安装目录与系统目录受保护"
+                    .into(),
+            );
         }
-        if self.protected.iter().any(|root| within(&normalized, root, true)) {
+        if self
+            .protected
+            .iter()
+            .any(|root| within(&normalized, root, true))
+        {
             return Err("Roomy 自身数据和规则文件受保护".into());
         }
         if normalized.split('\\').any(|part| {
-            ["documents", "desktop", "downloads", "pictures", "music", "videos", "onedrive"]
-                .contains(&part.to_ascii_lowercase().as_str())
+            [
+                "documents",
+                "desktop",
+                "downloads",
+                "pictures",
+                "music",
+                "videos",
+                "onedrive",
+            ]
+            .contains(&part.to_ascii_lowercase().as_str())
         }) {
             return Err("个人文件夹受保护".into());
         }
@@ -231,7 +279,10 @@ pub(crate) fn normalize(raw: &str, wildcards: bool) -> Result<String, String> {
     {
         return Err("必须是本地磁盘的绝对路径；不允许 UNC、设备路径或相对路径".into());
     }
-    let parts: Vec<&str> = value[3..].split('\\').filter(|part| !part.is_empty()).collect();
+    let parts: Vec<&str> = value[3..]
+        .split('\\')
+        .filter(|part| !part.is_empty())
+        .collect();
     if parts.len() > 64
         || parts.iter().any(|part| {
             *part == "."
@@ -245,11 +296,19 @@ pub(crate) fn normalize(raw: &str, wildcards: bool) -> Result<String, String> {
     {
         return Err("路径含有遍历、数据流、保留名称或不安全字符".into());
     }
-    Ok(format!("{}:\\{}", (bytes[0] as char).to_ascii_uppercase(), parts.join("\\")))
+    Ok(format!(
+        "{}:\\{}",
+        (bytes[0] as char).to_ascii_uppercase(),
+        parts.join("\\")
+    ))
 }
 
 fn reserved_name(part: &str) -> bool {
-    let name = part.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let name = part
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     ["CON", "PRN", "AUX", "NUL"].contains(&name.as_str())
         || ["COM", "LPT"].iter().any(|prefix| {
             name.strip_prefix(prefix).is_some_and(|suffix| {
@@ -277,8 +336,8 @@ fn junk_extension(pattern: &str) -> bool {
 fn protected_extension(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, extension)| {
         [
-            "exe", "dll", "sys", "msi", "msix", "lnk", "url", "ps1", "bat", "cmd", "doc",
-            "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "odt", "ods", "odp", "pem", "key",
+            "exe", "dll", "sys", "msi", "msix", "lnk", "url", "ps1", "bat", "cmd", "doc", "docx",
+            "xls", "xlsx", "ppt", "pptx", "pdf", "odt", "ods", "odp", "pem", "key",
         ]
         .contains(&extension)
     })
@@ -297,7 +356,10 @@ pub(crate) fn special_path(code: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn wildcard(pattern: &str, value: &str) -> bool {
-    let pattern: Vec<char> = if pattern == "*.*" { "*" } else { pattern }.to_lowercase().chars().collect();
+    let pattern: Vec<char> = if pattern == "*.*" { "*" } else { pattern }
+        .to_lowercase()
+        .chars()
+        .collect();
     let value: Vec<char> = value.to_lowercase().chars().collect();
     let (mut p, mut v, mut star, mut retry) = (0, 0, None, 0);
     while v < value.len() {
@@ -328,7 +390,10 @@ pub(crate) fn expand_paths(
     cancel: &AtomicBool,
 ) -> Result<Vec<PathBuf>, String> {
     let pattern = normalize(pattern, true)?;
-    let parts: Vec<&str> = pattern[3..].split('\\').filter(|part| !part.is_empty()).collect();
+    let parts: Vec<&str> = pattern[3..]
+        .split('\\')
+        .filter(|part| !part.is_empty())
+        .collect();
     let mut paths = vec![PathBuf::from(&pattern[..3])];
     for (index, part) in parts.iter().enumerate() {
         let require_directory = directories_only || index + 1 < parts.len();
@@ -348,7 +413,10 @@ pub(crate) fn expand_paths(
                         return Err("扫描已取消".into());
                     }
                     let entry = entry.map_err(|error| error.to_string())?;
-                    if entry.file_name().to_str().is_some_and(|name| wildcard(part, name))
+                    if entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| wildcard(part, name))
                         && safe_target(&entry.path(), require_directory)?
                     {
                         next.push(entry.path());
@@ -379,7 +447,11 @@ fn safe_target(path: &std::path::Path, directory: bool) -> Result<bool, String> 
         Ok(metadata) if native::is_reparse(&metadata) => {
             Err(format!("重解析点/链接不能用于规则路径：{}", path.display()))
         }
-        Ok(metadata) => Ok(if directory { metadata.is_dir() } else { metadata.is_file() || metadata.is_dir() }),
+        Ok(metadata) => Ok(if directory {
+            metadata.is_dir()
+        } else {
+            metadata.is_file() || metadata.is_dir()
+        }),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(format!("无法读取 {}：{error}", path.display())),
     }

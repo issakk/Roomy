@@ -28,19 +28,35 @@ impl Fixture {
         let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
         let temp = temp.to_string_lossy();
         let temp = temp.strip_prefix(r"\\?\").unwrap_or(&temp);
-        let root = PathBuf::from(temp).join(format!("Roomy-ci-{}-{}", std::process::id(), NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)));
+        let root = PathBuf::from(temp).join(format!(
+            "Roomy-ci-{}-{}",
+            std::process::id(),
+            NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
+        ));
         let local = root.join("Profile").join("AppData").join("Local");
         let roaming = root.join("Profile").join("AppData").join("Roaming");
         let windows = root.join("Windows");
-        for path in [&local, &roaming, &windows] { fs::create_dir_all(path).unwrap(); }
+        for path in [&local, &roaming, &windows] {
+            fs::create_dir_all(path).unwrap();
+        }
         let variables = BTreeMap::from([
             ("LOCALAPPDATA".into(), local.to_str().unwrap().to_owned()),
             ("APPDATA".into(), roaming.to_str().unwrap().to_owned()),
-            ("USERPROFILE".into(), root.join("Profile").to_str().unwrap().to_owned()),
+            (
+                "USERPROFILE".into(),
+                root.join("Profile").to_str().unwrap().to_owned(),
+            ),
             ("WINDIR".into(), windows.to_str().unwrap().to_owned()),
-            ("TEMP".into(), local.join("Temp").to_str().unwrap().to_owned()),
+            (
+                "TEMP".into(),
+                local.join("Temp").to_str().unwrap().to_owned(),
+            ),
         ]);
-        Self { root, local, paths: Paths::new(variables) }
+        Self {
+            root,
+            local,
+            paths: Paths::new(variables),
+        }
     }
 
     fn old(&self, relative: &str, body: &[u8]) -> PathBuf {
@@ -48,17 +64,22 @@ impl Fixture {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut file = File::create(&path).unwrap();
         file.write_all(body).unwrap();
-        file.set_times(FileTimes::new().set_modified(SystemTime::now() - WEEK * 2)).unwrap();
+        file.set_times(FileTimes::new().set_modified(SystemTime::now() - WEEK * 2))
+            .unwrap();
         path
     }
 
     fn rule(&self, body: &str) -> Rule {
-        let mut rule = rules::parse(&format!("[Fixture *]\n{body}"), "fixture.ini", true, 0).unwrap().remove(0);
+        let mut rule = rules::parse(&format!("[Fixture *]\n{body}"), "fixture.ini", true, 0)
+            .unwrap()
+            .remove(0);
         self.paths.audit(&mut rule);
         rule
     }
 
-    fn cache_rule(&self) -> Rule { self.rule(r"FileKey1=%LocalAppData%\Example\Cache|*|RECURSE") }
+    fn cache_rule(&self) -> Rule {
+        self.rule(r"FileKey1=%LocalAppData%\Example\Cache|*|RECURSE")
+    }
     fn scan(&self, rules: &[Rule]) -> ScanReport {
         let report = scan(rules, &self.paths, WEEK, &Control::new()).unwrap();
         if report.files.is_empty() && report.directories.is_empty() {
@@ -68,17 +89,27 @@ impl Fixture {
         report
     }
     fn clean(&self, report: &ScanReport) -> CleanupReport {
-        clean(report, &self.paths, &HashSet::new(), &Control::new(), &mut Vec::new()).unwrap()
+        clean(
+            report,
+            &self.paths,
+            &HashSet::new(),
+            &Control::new(),
+            &mut Vec::new(),
+        )
+        .unwrap()
     }
 }
 
 impl Drop for Fixture {
-    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.root); }
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
 }
 
 #[test]
 fn imported_defaults_are_never_trusted_and_source_is_preserved() {
-    let text = "[Example *]\rDefault=True\rWarning=检查内容\rFileKey1=%LocalAppData%\\Example\\Cache|*\r";
+    let text =
+        "[Example *]\rDefault=True\rWarning=检查内容\rFileKey1=%LocalAppData%\\Example\\Cache|*\r";
     let rules = rules::parse(text, "import.ini", true, 10).unwrap();
     assert_eq!(rules[0].id, 10);
     assert!(!rules[0].default_selected);
@@ -89,8 +120,19 @@ fn imported_defaults_are_never_trusted_and_source_is_preserved() {
 
 #[test]
 fn registry_or_unknown_directives_block_the_entire_rule() {
-    for directive in ["RegKey1=HKCU\\Software\\Example", "VolumeCache=Windows Update Cleanup", "DetectOS=10.0", "SpecialKey1=COMMAND"] {
-        let rules = rules::parse(&format!("[Example]\nFileKey1=%LocalAppData%\\Example\\Cache|*\n{directive}"), "import.ini", true, 0).unwrap();
+    for directive in [
+        "RegKey1=HKCU\\Software\\Example",
+        "VolumeCache=Windows Update Cleanup",
+        "DetectOS=10.0",
+        "SpecialKey1=COMMAND",
+    ] {
+        let rules = rules::parse(
+            &format!("[Example]\nFileKey1=%LocalAppData%\\Example\\Cache|*\n{directive}"),
+            "import.ini",
+            true,
+            0,
+        )
+        .unwrap();
         assert!(!rules[0].selectable(), "{directive}");
         assert!(!rules[0].default_selected);
     }
@@ -104,7 +146,13 @@ fn malformed_flags_exclusions_and_duplicates_fail_closed() {
         "ExcludeKey1=FILE|%LocalAppData%\\Example",
         "FileKey1=%LocalAppData%\\Other\\Cache|*",
     ] {
-        let rules = rules::parse(&format!("[Example]\nFileKey1=%LocalAppData%\\Example\\Cache|*\n{directive}"), "import.ini", true, 0).unwrap();
+        let rules = rules::parse(
+            &format!("[Example]\nFileKey1=%LocalAppData%\\Example\\Cache|*\n{directive}"),
+            "import.ini",
+            true,
+            0,
+        )
+        .unwrap();
         assert!(!rules[0].selectable(), "{directive}");
     }
 }
@@ -142,7 +190,15 @@ fn utf8_and_utf16_are_strictly_decoded() {
 
 #[test]
 fn path_traversal_unc_device_ads_and_drive_relative_paths_are_rejected() {
-    for path in [r"C:\Cache\..\Documents", r"\\server\share\Cache", r"\\?\C:\Cache", r"C:Cache", r"C:\Cache\item:stream", r"C:\Cache\NUL.txt", r"C:\Cache\name. "] {
+    for path in [
+        r"C:\Cache\..\Documents",
+        r"\\server\share\Cache",
+        r"\\?\C:\Cache",
+        r"C:Cache",
+        r"C:\Cache\item:stream",
+        r"C:\Cache\NUL.txt",
+        r"C:\Cache\name. ",
+    ] {
         assert!(paths::normalize(path, true).is_err(), "{path}");
     }
     assert!(!within(r"C:\AppDataBackup\Cache", r"C:\AppData", false));
@@ -160,17 +216,27 @@ fn windows_wildcards_are_case_insensitive_and_match_extensionless_files() {
 #[test]
 fn personal_and_install_directories_and_broad_noncache_rules_are_blocked() {
     let fixture = Fixture::new();
-    for path in [r"%UserProfile%\Downloads\Cache", r"C:\Program Files\Example\Cache", r"%WinDir%\System32\Cache", r"%LocalAppData%\Example"] {
+    for path in [
+        r"%UserProfile%\Downloads\Cache",
+        r"C:\Program Files\Example\Cache",
+        r"%WinDir%\System32\Cache",
+        r"%LocalAppData%\Example",
+    ] {
         let rule = fixture.rule(&format!("FileKey1={path}|*"));
         assert!(!rule.selectable(), "{path}");
     }
-    assert!(fixture.rule(r"FileKey1=%LocalAppData%\Example|*.log;*.tmp|RECURSE").selectable());
+    assert!(
+        fixture
+            .rule(r"FileKey1=%LocalAppData%\Example|*.log;*.tmp|RECURSE")
+            .selectable()
+    );
 }
 
 #[test]
 fn unreadable_exclusion_variables_block_the_rule_instead_of_being_ignored() {
     let fixture = Fixture::new();
-    let rule = fixture.rule("FileKey1=%LocalAppData%\\Example\\Cache|*\nExcludeKey1=PATH|%Unknown%\\Important");
+    let rule = fixture
+        .rule("FileKey1=%LocalAppData%\\Example\\Cache|*\nExcludeKey1=PATH|%Unknown%\\Important");
     assert!(!rule.selectable());
 }
 
@@ -182,13 +248,22 @@ fn scans_are_read_only_and_recent_credentials_and_documents_are_protected() {
     let password = fixture.old("Example/Cache/Login Data-wal", b"private");
     let document = fixture.old("Example/Cache/important.pdf", b"document");
     let recent = fixture.old("Example/Cache/recent.bin", b"recent");
-    File::options().write(true).open(&recent).unwrap().set_times(FileTimes::new().set_modified(SystemTime::now())).unwrap();
+    File::options()
+        .write(true)
+        .open(&recent)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(SystemTime::now()))
+        .unwrap();
     let report = fixture.scan(&[fixture.cache_rule()]);
     assert_eq!(report.files.len(), 1);
     assert_eq!(report.files[0].info.path, old);
-    for path in [&old, &cookie, &password, &document, &recent] { assert!(path.exists()); }
+    for path in [&old, &cookie, &password, &document, &recent] {
+        assert!(path.exists());
+    }
     assert_eq!(fixture.clean(&report).deleted, 1);
-    for path in [&cookie, &password, &document, &recent] { assert!(path.exists()); }
+    for path in [&cookie, &password, &document, &recent] {
+        assert!(path.exists());
+    }
 }
 
 #[test]
@@ -275,7 +350,14 @@ fn user_excluded_files_and_application_data_are_kept() {
     let report = fixture.scan(&[fixture.cache_rule()]);
     assert_eq!(report.files.len(), 1);
     let excluded = HashSet::from([key(keep.to_str().unwrap())]);
-    let result = clean(&report, &fixture.paths, &excluded, &Control::new(), &mut Vec::new()).unwrap();
+    let result = clean(
+        &report,
+        &fixture.paths,
+        &excluded,
+        &Control::new(),
+        &mut Vec::new(),
+    )
+    .unwrap();
     assert_eq!(result.deleted, 0);
     assert!(keep.exists() && log.exists());
 }
@@ -288,13 +370,38 @@ fn cancelled_incomplete_and_expired_reports_cannot_delete() {
     control.stop();
     let report = scan(&[fixture.cache_rule()], &fixture.paths, WEEK, &control).unwrap();
     assert!(!report.complete);
-    assert!(clean(&report, &fixture.paths, &HashSet::new(), &Control::new(), &mut Vec::new()).is_err());
+    assert!(
+        clean(
+            &report,
+            &fixture.paths,
+            &HashSet::new(),
+            &Control::new(),
+            &mut Vec::new()
+        )
+        .is_err()
+    );
     let mut report = fixture.scan(&[fixture.cache_rule()]);
-    let result = clean(&report, &fixture.paths, &HashSet::new(), &control, &mut Vec::new()).unwrap();
+    let result = clean(
+        &report,
+        &fixture.paths,
+        &HashSet::new(),
+        &control,
+        &mut Vec::new(),
+    )
+    .unwrap();
     assert!(result.cancelled);
     assert_eq!(result.deleted, 0);
     report.created = SystemTime::now() - SCAN_LIFETIME * 2;
-    assert!(clean(&report, &fixture.paths, &HashSet::new(), &Control::new(), &mut Vec::new()).is_err());
+    assert!(
+        clean(
+            &report,
+            &fixture.paths,
+            &HashSet::new(),
+            &Control::new(),
+            &mut Vec::new()
+        )
+        .is_err()
+    );
     assert!(file.exists());
 }
 
@@ -308,10 +415,17 @@ fn removeself_only_prunes_empty_previewed_cache_directories() {
     assert_eq!(result.deleted, 1);
     assert_eq!(result.directories, 2);
     assert!(!fixture.local.join("Example").join("Cache").exists());
-    assert!(!fixture.paths.allow_directory_removal(fixture.local.to_str().unwrap()));
+    assert!(
+        !fixture
+            .paths
+            .allow_directory_removal(fixture.local.to_str().unwrap())
+    );
 }
 
 #[test]
+// Windows-only fixture: restoring the attribute is what lets the fixture's
+// recursive cleanup delete the file again.
+#[allow(clippy::permissions_set_readonly_false)]
 fn readonly_files_are_never_forced_to_be_writable() {
     let fixture = Fixture::new();
     let file = fixture.old("Example/Cache/readonly.bin", b"keep");
@@ -335,9 +449,17 @@ fn a_junction_inserted_after_scanning_cannot_redirect_cleanup() {
     let outside = fixture.root.join("Outside");
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("keep.bin"), b"important").unwrap();
-    let output = std::process::Command::new("cmd.exe").args(["/C", "mklink", "/J"])
-        .arg(&cache).arg(&outside).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = std::process::Command::new("cmd.exe")
+        .args(["/C", "mklink", "/J"])
+        .arg(&cache)
+        .arg(&outside)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(fixture.clean(&report).deleted, 0);
     assert_eq!(fs::read(outside.join("keep.bin")).unwrap(), b"important");
     assert!(backup.join("keep.bin").exists());
@@ -347,20 +469,41 @@ fn a_junction_inserted_after_scanning_cannot_redirect_cleanup() {
 #[test]
 fn recent_files_cannot_be_enabled_by_setting_a_zero_age() {
     let fixture = Fixture::new();
-    assert!(scan(&[fixture.cache_rule()], &fixture.paths, Duration::ZERO, &Control::new()).is_err());
+    assert!(
+        scan(
+            &[fixture.cache_rule()],
+            &fixture.paths,
+            Duration::ZERO,
+            &Control::new()
+        )
+        .is_err()
+    );
 }
 
 #[test]
 fn no_file_is_deleted_when_the_log_cannot_be_created() {
     struct FailedLog;
     impl Write for FailedLog {
-        fn write(&mut self, _: &[u8]) -> io::Result<usize> { Err(io::Error::other("fixture write failure")) }
-        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::other("fixture write failure"))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
     let fixture = Fixture::new();
     let keep = fixture.old("Example/Cache/keep.bin", b"keep");
     let report = fixture.scan(&[fixture.cache_rule()]);
-    assert!(clean(&report, &fixture.paths, &HashSet::new(), &Control::new(), &mut FailedLog).is_err());
+    assert!(
+        clean(
+            &report,
+            &fixture.paths,
+            &HashSet::new(),
+            &Control::new(),
+            &mut FailedLog
+        )
+        .is_err()
+    );
     assert!(keep.exists());
 }
 

@@ -57,8 +57,13 @@ impl Rule {
 }
 
 pub(crate) fn built_in() -> Vec<Rule> {
-    parse(include_str!("../../rules/builtin.ini"), "Roomy 内置", false, 0)
-        .expect("the embedded rules are valid")
+    parse(
+        include_str!("../../rules/builtin.ini"),
+        "Roomy 内置",
+        false,
+        0,
+    )
+    .expect("the embedded rules are valid")
 }
 
 pub(crate) fn load(path: &Path, first_id: usize) -> Result<Vec<Rule>, String> {
@@ -272,7 +277,10 @@ pub(crate) fn file_key(value: &str) -> Result<FileKey, String> {
 }
 
 fn patterns(value: &str) -> Result<Vec<String>, String> {
-    let patterns: Vec<String> = value.split(';').map(|part| part.trim().to_owned()).collect();
+    let patterns: Vec<String> = value
+        .split(';')
+        .map(|part| part.trim().to_owned())
+        .collect();
     if patterns.len() > 64
         || patterns.iter().any(|pattern| {
             pattern.is_empty()
