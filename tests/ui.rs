@@ -59,7 +59,7 @@ fn a_rule_source_is_readable_but_not_sent_to_the_cleaner() -> Result<(), String>
     app.wait_for("label:查看规则 Google Chrome 缓存")?;
     app.press("label:查看规则 Google Chrome 缓存")?;
     app.wait_for("原始 INI（只读；超长条目预览截断）")?;
-    let source = app.screen().input_text("id:rule-source")?;
+    let source = app.screen().input_text("id:rule-source")?.ok_or("规则原文输入框没有文本")?;
     assert!(source.contains("FileKey1=%LocalAppData%\\Google\\Chrome"), "{source}");
     assert!(source.contains("SpecialDetect=DET_CHROME"), "{source}");
     Ok(())

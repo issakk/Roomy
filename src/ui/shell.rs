@@ -241,13 +241,17 @@ fn rule_detail(store: Store) -> impl IntoElement {
         store.rules.with(|rules| rules.iter().find(|rule| Some(rule.id) == focused).cloned())
     });
     view().flex_1().min_h(px(0.0)).gap_3()
-        .child(text(move || rule.with(|rule| rule.as_ref().map(|rule| SharedString::from(rule.name.clone())).unwrap_or_else(|| SharedString::from("选择一条规则"))))
+        .child(text(move || rule.with(|rule| match rule.as_ref() {
+            Some(rule) => SharedString::from(rule.name.clone()),
+            None => SharedString::from("选择一条规则"),
+        }))
             .text_lg().font_weight(FontWeight::SEMIBOLD))
         .child(subtitle(move || rule.with(|rule| rule.as_ref().map(|rule| SharedString::from(format!("{} · 来源：{}", rule.category, rule.origin))).unwrap_or_default())))
-        .child(notice(move || rule.with(|rule| rule.as_ref().map(|rule| {
-            if rule.selectable() { SharedString::from("支持的文件规则；是否安全仍需检查下方路径和警告。") }
-            else { SharedString::from(format!("此条目不会执行：{}", rule.blocked.join("；"))) }
-        }).unwrap_or_else(|| SharedString::from("在左侧点击规则名称查看说明。")))))
+        .child(notice(move || rule.with(|rule| match rule.as_ref() {
+            Some(rule) if rule.selectable() => SharedString::from("支持的文件规则；是否安全仍需检查下方路径和警告。"),
+            Some(rule) => SharedString::from(format!("此条目不会执行：{}", rule.blocked.join("；"))),
+            None => SharedString::from("在左侧点击规则名称查看说明。"),
+        })))
         .child(text(move || rule.with(|rule| rule.as_ref().and_then(|rule| rule.warning.clone()).map(|warning| SharedString::from(format!("规则警告：{warning}"))).unwrap_or_default()))
             .text_sm().text_color(move || theme().color("warning").unwrap_or(theme().destructive)).number_of_lines(5))
         .child(view().flex_row().items_center().justify_between()
@@ -267,10 +271,15 @@ fn history(store: Store) -> impl IntoElement {
         .child(text("清理记录").text_lg().font_weight(FontWeight::SEMIBOLD))
         .child(subtitle("每次删除前写入磁盘日志；这里显示最近一次的前 1000 条记录。"))
         .child(input().readonly(true).multiline(true)
-            .value(move || store.history.with(|history| history.as_ref().map(|history| crate::app::truncate_chars(&history.text(), 60_000)).unwrap_or_else(|| {
-                if store.last_log.get().is_some() { "清理任务未正常结束，请检查下方磁盘日志。".into() }
-                else { "尚未进行清理。扫描不会生成删除记录。".into() }
-            })))
+            .value(move || {
+                if let Some(history) = store.history.get() {
+                    crate::app::truncate_chars(&history.text(), 60_000)
+                } else if store.last_log.get().is_some() {
+                    "清理任务未正常结束，请检查下方磁盘日志。".into()
+                } else {
+                    "尚未进行清理。扫描不会生成删除记录。".into()
+                }
+            })
             .flex_1().min_h(px(0.0)).p_4().border_1().border_color(move || theme().border)
             .bg(move || theme().card).text_sm().test_id("history-text"))
         .child(when(move || store.last_log.get().is_some(), move || {

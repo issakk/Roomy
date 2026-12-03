@@ -1,10 +1,10 @@
-//! These tests run only in GitHub Actions. All filesystem mutations are
-//! confined to freshly created temporary fixtures, never real cleaner paths.
+//! Rule and deletion safety regression cases. Executed only by GitHub Actions.
+//! Every filesystem mutation is confined to a fresh, isolated fixture directory.
 
 use std::{
     collections::{BTreeMap, HashSet},
     fs::{self, File, FileTimes},
-    io::Write,
+    io::{self, Write},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime},
@@ -23,15 +23,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "Roomy-ci-{}-{}", std::process::id(), NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed),
-        ));
+        let root = std::env::temp_dir().join(format!("Roomy-ci-{}-{}", std::process::id(), NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)));
         let local = root.join("Profile/AppData/Local");
         let roaming = root.join("Profile/AppData/Roaming");
         let windows = root.join("Windows");
-        for path in [&local, &roaming, &windows] {
-            fs::create_dir_all(path).unwrap();
-        }
+        for path in [&local, &roaming, &windows] { fs::create_dir_all(path).unwrap(); }
         let variables = BTreeMap::from([
             ("LOCALAPPDATA".into(), local.to_str().unwrap().to_owned()),
             ("APPDATA".into(), roaming.to_str().unwrap().to_owned()),
@@ -57,23 +53,15 @@ impl Fixture {
         rule
     }
 
-    fn cache_rule(&self) -> Rule {
-        self.rule(r"FileKey1=%LocalAppData%\Example\Cache|*|RECURSE")
-    }
-
-    fn scan(&self, rules: &[Rule]) -> ScanReport {
-        scan(rules, &self.paths, WEEK, &Control::new()).unwrap()
-    }
-
+    fn cache_rule(&self) -> Rule { self.rule(r"FileKey1=%LocalAppData%\Example\Cache|*|RECURSE") }
+    fn scan(&self, rules: &[Rule]) -> ScanReport { scan(rules, &self.paths, WEEK, &Control::new()).unwrap() }
     fn clean(&self, report: &ScanReport) -> CleanupReport {
         clean(report, &self.paths, &HashSet::new(), &Control::new(), &mut Vec::new()).unwrap()
     }
 }
 
 impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.root); }
 }
 
 #[test]
@@ -110,14 +98,23 @@ fn malformed_flags_exclusions_and_duplicates_fail_closed() {
 }
 
 #[test]
+fn repeated_bare_detect_fields_are_or_conditions_not_duplicate_cleanup_keys() {
+    let fixture = Fixture::new();
+    fixture.old("Example/Cache/old.bin", b"cache");
+    let rule = fixture.rule("DetectFile=%LocalAppData%\\Missing\nDetectFile=%LocalAppData%\\Example\\Cache\nFileKey1=%LocalAppData%\\Example\\Cache|*");
+    assert!(rule.selectable());
+    assert_eq!(fixture.scan(&[rule]).files.len(), 1);
+}
+
+#[test]
 fn recurse_removeself_and_pattern_lists_have_explicit_semantics() {
-    let key = rules::file_key(r"%LocalAppData%\Example\Cache|*.log;*.tmp|RECURSE").unwrap();
-    assert_eq!(key.patterns, ["*.log", "*.tmp"]);
-    assert!(key.recurse);
-    assert!(!key.remove_self);
-    let key = rules::file_key(r"%LocalAppData%\Example\Cache|REMOVESELF").unwrap();
-    assert!(key.recurse && key.remove_self);
-    assert_eq!(key.patterns, ["*"]);
+    let file = rules::file_key(r"%LocalAppData%\Example\Cache|*.log;*.tmp|RECURSE").unwrap();
+    assert_eq!(file.patterns, ["*.log", "*.tmp"]);
+    assert!(file.recurse);
+    assert!(!file.remove_self);
+    let file = rules::file_key(r"%LocalAppData%\Example\Cache|REMOVESELF").unwrap();
+    assert!(file.recurse && file.remove_self);
+    assert_eq!(file.patterns, ["*"]);
 }
 
 #[test]
@@ -177,13 +174,9 @@ fn scans_are_read_only_and_recent_credentials_and_documents_are_protected() {
     let report = fixture.scan(&[fixture.cache_rule()]);
     assert_eq!(report.files.len(), 1);
     assert_eq!(report.files[0].info.path, old);
-    for path in [&old, &cookie, &password, &document, &recent] {
-        assert!(path.exists());
-    }
+    for path in [&old, &cookie, &password, &document, &recent] { assert!(path.exists()); }
     assert_eq!(fixture.clean(&report).deleted, 1);
-    for path in [&cookie, &password, &document, &recent] {
-        assert!(path.exists());
-    }
+    for path in [&cookie, &password, &document, &recent] { assert!(path.exists()); }
 }
 
 #[test]
@@ -330,11 +323,8 @@ fn a_junction_inserted_after_scanning_cannot_redirect_cleanup() {
     let outside = fixture.root.join("Outside");
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("keep.bin"), b"important").unwrap();
-    let output = std::process::Command::new("cmd.exe")
-        .args(["/C", "mklink", "/J"])
-        .arg(&cache)
-        .arg(&outside)
-        .output().unwrap();
+    let output = std::process::Command::new("cmd.exe").args(["/C", "mklink", "/J"])
+        .arg(&cache).arg(&outside).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(fixture.clean(&report).deleted, 0);
     assert_eq!(fs::read(outside.join("keep.bin")).unwrap(), b"important");
@@ -346,6 +336,20 @@ fn a_junction_inserted_after_scanning_cannot_redirect_cleanup() {
 fn recent_files_cannot_be_enabled_by_setting_a_zero_age() {
     let fixture = Fixture::new();
     assert!(scan(&[fixture.cache_rule()], &fixture.paths, Duration::ZERO, &Control::new()).is_err());
+}
+
+#[test]
+fn no_file_is_deleted_when_the_log_cannot_be_created() {
+    struct FailedLog;
+    impl Write for FailedLog {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> { Err(io::Error::other("fixture write failure")) }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    let fixture = Fixture::new();
+    let keep = fixture.old("Example/Cache/keep.bin", b"keep");
+    let report = fixture.scan(&[fixture.cache_rule()]);
+    assert!(clean(&report, &fixture.paths, &HashSet::new(), &Control::new(), &mut FailedLog).is_err());
+    assert!(keep.exists());
 }
 
 #[test]

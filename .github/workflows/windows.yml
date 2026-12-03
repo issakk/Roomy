@@ -63,6 +63,20 @@ jobs:
       - name: Format in CI (no local toolchain is used)
         run: cargo fmt --all
 
+      # The repository cannot be formatted locally by the assistant, so CI
+      # publishes its own formatting diff for the next commit.
+      - name: Capture CI formatting
+        shell: bash
+        run: git diff > "$RUNNER_TEMP/formatting.patch"
+
+      - name: Upload formatting patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: formatting-patch
+          path: ${{ runner.temp }}/formatting.patch
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Resolve lockfile in CI
         run: cargo generate-lockfile
 

@@ -58,6 +58,12 @@ pub(crate) struct Store {
     running: Stored<Option<Control>>,
 }
 
+impl Default for Store {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Store {
     pub fn new() -> Self {
         let mut paths = Paths::system();
