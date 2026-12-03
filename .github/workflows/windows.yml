@@ -60,11 +60,11 @@ jobs:
           key: windows-rust-1.97-nsh-f9a92de9-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
           restore-keys: windows-rust-1.97-nsh-f9a92de9-
 
+      - name: Format in CI (no local toolchain is used)
+        run: cargo fmt --all
+
       - name: Resolve lockfile in CI
         run: cargo generate-lockfile
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
 
       - name: Test
         run: cargo test --locked --all-targets

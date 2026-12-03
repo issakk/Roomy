@@ -13,6 +13,7 @@ nsh-base = { git = "https://github.com/longbridge/nsh", rev = "f9a92de9e5467e99d
 
 [target.'cfg(windows)'.dependencies]
 nsh-platform-windows = { git = "https://github.com/longbridge/nsh", rev = "f9a92de9e5467e99d3b7655c15e8966232b709c7", default-features = false, features = ["svg"] }
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp"] }
 
 [dev-dependencies]
 nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "f9a92de9e5467e99d3b7655c15e8966232b709c7", default-features = false }
